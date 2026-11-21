@@ -3,23 +3,28 @@
 # Copyright (C) 2026 HarleyGaniere
 # breeze-glass-panel: install "Breeze Glass", a Plasma style identical to
 # Breeze except that the panel and popups (start menu, tray, calendar) are
-# more see-through.
+# more see-through, plus Breeze Glass color schemes whose window titlebars
+# are see-through too.
 #
-#   breeze-glass-panel [panel-opacity] [menu-opacity]
-#       each 0.0-1.0; defaults 0.45 and 0.6 (Breeze uses 0.85 for both)
+#   breeze-glass-panel [panel-opacity] [menu-opacity] [titlebar-opacity]
+#       each 0.0-1.0; defaults 0.45, 0.6 and 0.8
+#       (Breeze uses 0.85 for the panel and menus, and solid titlebars)
 #
 # Everything else falls back to Breeze, and it follows your color scheme the
 # same way Breeze does. Re-run after Plasma upgrades to pick up any changes to
 # Breeze's artwork.
 #
-# Also installs "Breeze Glass Light" and "Breeze Glass Dark" global themes:
-# the same as Breeze / Breeze Dark but using the Breeze Glass Plasma style, so
-# switching between light and dark (by hand or automatically) keeps the glass.
+# Also installs "Breeze Glass Light" and "Breeze Glass Dark" color schemes
+# (Breeze Light / Breeze Dark with see-through titlebars) and global themes:
+# the same as Breeze / Breeze Dark but using the Breeze Glass Plasma style and
+# color schemes, so switching between light and dark (by hand or
+# automatically) keeps the glass.
 set -euo pipefail
 
 OPACITY="${1:-0.45}"
 MENU_OPACITY="${2:-0.6}"
-for value in "$OPACITY" "$MENU_OPACITY"; do
+TITLEBAR_OPACITY="${3:-0.8}"
+for value in "$OPACITY" "$MENU_OPACITY" "$TITLEBAR_OPACITY"; do
     if ! [[ "$value" =~ ^(0(\.[0-9]+)?|1(\.0+)?|\.[0-9]+)$ ]]; then
         echo "Opacity must be a number from 0 to 1, e.g. 0.45" >&2
         exit 1
@@ -79,19 +84,57 @@ cat > "$DEST/plasmarc" <<EOF
 enabled=true
 EOF
 
-# Global themes: copy Breeze / Breeze Dark, point their Plasma style at breeze-glass.
+# Color schemes: copy Breeze Light / Breeze Dark and give the window titlebar
+# colors ([WM] activeBackground / inactiveBackground) an alpha value. The Breeze
+# window decoration paints its titlebar with that color, transparency included.
+SCHEMES_SRC=/usr/share/color-schemes
+SCHEMES_DEST="${XDG_DATA_HOME:-$HOME/.local/share}/color-schemes"
+mkdir -p "$SCHEMES_DEST"
+for pair in "BreezeLight:BreezeGlassLight:Breeze Glass Light" \
+            "BreezeDark:BreezeGlassDark:Breeze Glass Dark"; do
+    IFS=: read -r src_id new_id new_name <<<"$pair"
+    [[ -f "$SCHEMES_SRC/$src_id.colors" ]] || { echo "Skipping $new_name: $src_id.colors not found" >&2; continue; }
+    python3 - "$SCHEMES_SRC/$src_id.colors" "$SCHEMES_DEST/$new_id.colors" \
+              "$new_id" "$new_name" "$TITLEBAR_OPACITY" <<'PY'
+import re, sys
+src, dest, new_id, new_name, opacity = sys.argv[1:]
+alpha = round(float(opacity) * 255)
+out, section = [], ""
+for line in open(src, encoding="utf-8").read().splitlines():
+    m = re.match(r"^\[(.+)\]\s*$", line)
+    if m:
+        section = m.group(1)
+    elif section == "General":
+        if re.match(r"^Name\[", line):
+            continue        # translated names would still say "Breeze"
+        if line.startswith("ColorScheme="):
+            line = f"ColorScheme={new_id}"
+        elif line.startswith("Name="):
+            line = f"Name={new_name}"
+    elif section == "WM":
+        m = re.match(r"^(activeBackground|inactiveBackground)=(\d+),(\d+),(\d+)(,\d+)?\s*$", line)
+        if m:
+            line = f"{m.group(1)}={m.group(2)},{m.group(3)},{m.group(4)},{alpha}"
+    out.append(line)
+with open(dest, "w", encoding="utf-8") as f:
+    f.write("\n".join(out) + "\n")
+PY
+done
+
+# Global themes: copy Breeze / Breeze Dark, point their Plasma style at
+# breeze-glass and their color scheme at Breeze Glass Light / Dark.
 LNF_SRC=/usr/share/plasma/look-and-feel
 LNF_DEST="${XDG_DATA_HOME:-$HOME/.local/share}/plasma/look-and-feel"
 mkdir -p "$LNF_DEST"
-for pair in "org.kde.breeze.desktop:org.kde.breezeglass.desktop:Breeze Glass Light" \
-            "org.kde.breezedark.desktop:org.kde.breezeglassdark.desktop:Breeze Glass Dark"; do
-    IFS=: read -r src_id new_id new_name <<<"$pair"
+for pair in "org.kde.breeze.desktop:org.kde.breezeglass.desktop:Breeze Glass Light:BreezeGlassLight" \
+            "org.kde.breezedark.desktop:org.kde.breezeglassdark.desktop:Breeze Glass Dark:BreezeGlassDark"; do
+    IFS=: read -r src_id new_id new_name scheme <<<"$pair"
     [[ -d "$LNF_SRC/$src_id" ]] || { echo "Skipping $new_name: $src_id not found" >&2; continue; }
     rm -rf "${LNF_DEST:?}/$new_id"
     cp -r "$LNF_SRC/$src_id" "$LNF_DEST/$new_id"
-    python3 - "$LNF_DEST/$new_id" "$new_id" "$new_name" <<'PY'
+    python3 - "$LNF_DEST/$new_id" "$new_id" "$new_name" "$scheme" <<'PY'
 import json, re, sys, os
-path, new_id, new_name = sys.argv[1:]
+path, new_id, new_name, scheme = sys.argv[1:]
 meta = os.path.join(path, "metadata.json")
 with open(meta, encoding="utf-8") as f:
     data = json.load(f)
@@ -114,6 +157,20 @@ if m:
     text = text[:m.start(1)] + body + text[m.end(1):]
 else:
     text = text.rstrip("\n") + "\n\n[plasmarc][Theme]\nname=breeze-glass\n"
+
+def set_key(text, section, key, value):
+    pat = r"^\[" + re.escape(section).replace(r"\]\[", r"\]\[") + r"\]\s*$(.*?)(?=^\[|\Z)"
+    m = re.search(pat, text, re.M | re.S)
+    if not m:
+        return text.rstrip("\n") + f"\n\n[{section}]\n{key}={value}\n"
+    body = m.group(1)
+    if re.search(rf"^{key}=", body, re.M):
+        body = re.sub(rf"^{key}=.*$", f"{key}={value}", body, flags=re.M)
+    else:
+        body = f"\n{key}={value}" + body
+    return text[:m.start(1)] + body + text[m.end(1):]
+
+text = set_key(text, "kdeglobals][General", "ColorScheme", scheme)
 with open(defaults, "w", encoding="utf-8") as f:
     f.write(text)
 PY
@@ -127,4 +184,17 @@ plasma-apply-desktoptheme default >/dev/null 2>&1 || true
 sleep 1
 plasma-apply-desktoptheme breeze-glass >/dev/null
 
-echo "Breeze Glass installed: panel opacity ${OPACITY}, menu opacity ${MENU_OPACITY}"
+# If a Breeze color scheme is in use, switch to the matching Breeze Glass one.
+# Going via plain Breeze first makes KWin reload it when it's already active.
+current=$(kreadconfig6 --file kdeglobals --group General --key ColorScheme 2>/dev/null || true)
+case "$current" in
+    BreezeDark|BreezeGlassDark)   target=BreezeGlassDark;  plain=BreezeDark ;;
+    BreezeLight|BreezeGlassLight) target=BreezeGlassLight; plain=BreezeLight ;;
+    *) target="" ;;
+esac
+if [[ -n "$target" ]]; then
+    plasma-apply-colorscheme "$plain" >/dev/null 2>&1 || true
+    plasma-apply-colorscheme "$target" >/dev/null
+fi
+
+echo "Breeze Glass installed: panel opacity ${OPACITY}, menu opacity ${MENU_OPACITY}, titlebar opacity ${TITLEBAR_OPACITY}"
