@@ -85,8 +85,11 @@ enabled=true
 EOF
 
 # Color schemes: copy Breeze Light / Breeze Dark and give the window titlebar
-# colors ([WM] activeBackground / inactiveBackground) an alpha value. The Breeze
-# window decoration paints its titlebar with that color, transparency included.
+# colors an alpha value. KWin takes the titlebar color from the scheme's Header
+# colors ([Colors:Header] and [Colors:Header][Inactive] BackgroundNormal), or
+# from [WM] activeBackground / inactiveBackground in schemes without Header
+# colors; both are set. The Breeze window decoration paints its titlebar with
+# that color, transparency included.
 SCHEMES_SRC=/usr/share/color-schemes
 SCHEMES_DEST="${XDG_DATA_HOME:-$HOME/.local/share}/color-schemes"
 mkdir -p "$SCHEMES_DEST"
@@ -111,7 +114,13 @@ for line in open(src, encoding="utf-8").read().splitlines():
             line = f"ColorScheme={new_id}"
         elif line.startswith("Name="):
             line = f"Name={new_name}"
+    elif section in ("Colors:Header", "Colors:Header][Inactive"):
+        # KWin takes the titlebar color from the Header colors when a scheme has them
+        m = re.match(r"^(BackgroundNormal)=(\d+),(\d+),(\d+)(,\d+)?\s*$", line)
+        if m:
+            line = f"{m.group(1)}={m.group(2)},{m.group(3)},{m.group(4)},{alpha}"
     elif section == "WM":
+        # ...and from these older entries when it doesn't
         m = re.match(r"^(activeBackground|inactiveBackground)=(\d+),(\d+),(\d+)(,\d+)?\s*$", line)
         if m:
             line = f"{m.group(1)}={m.group(2)},{m.group(3)},{m.group(4)},{alpha}"
