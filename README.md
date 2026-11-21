@@ -29,3 +29,11 @@ Re-run it after Plasma upgrades to pick up changes to Breeze's artwork.
 * Turn on a blur effect (KWin's Blur, Better Blur DX or Glass) so the panel looks frosted rather than just transparent.
 * Raising the blur strength keeps menu text readable at low opacity.
 * To go back: choose Breeze / Breeze Dark as the global theme and delete `~/.local/share/plasma/desktoptheme/breeze-glass` and `~/.local/share/plasma/look-and-feel/org.kde.breezeglass*.desktop`.
+
+## License
+
+Copyright (C) 2026 HarleyGaniere
+
+This program is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version. See [`LICENSE`](LICENSE) for the full text.
+
+The Breeze Glass theme files it generates are built from your installed copy of KDE's Breeze, which remains under its own license (LGPL).
