@@ -14,12 +14,45 @@
 # same way Breeze does. Re-run after Plasma upgrades to pick up any changes to
 # Breeze's artwork.
 #
+#   breeze-glass-panel --fix-inactive
+#       put the titlebar transparency back on inactive windows (run
+#       automatically by the breeze-glass-inactive.path user unit)
+#
 # Also installs "Breeze Glass Light" and "Breeze Glass Dark" color schemes
 # (Breeze Light / Breeze Dark with see-through titlebars) and global themes:
 # the same as Breeze / Breeze Dark but using the Breeze Glass Plasma style and
 # color schemes, so switching between light and dark (by hand or
 # automatically) keeps the glass.
 set -euo pipefail
+
+SCHEMES_DEST="${XDG_DATA_HOME:-$HOME/.local/share}/color-schemes"
+
+# Plasma copies the solid window background into [Colors:Header][Inactive]
+# whenever it applies a color scheme (KDE bug 516396), so inactive titlebars
+# lose their transparency. Put the Breeze Glass alpha back on that color.
+fix_inactive() {
+    local scheme file alpha current rgb
+    scheme=$(kreadconfig6 --file kdeglobals --group General --key ColorScheme 2>/dev/null || true)
+    case "$scheme" in BreezeGlassLight|BreezeGlassDark) ;; *) return 0 ;; esac
+    file="$SCHEMES_DEST/$scheme.colors"
+    [[ -f "$file" ]] || return 0
+    alpha=$(awk -F'[=,]' '/^\[/{s=$0} s=="[Colors:Header]" && $1=="BackgroundNormal" && NF==5 {print $5; exit}' "$file")
+    [[ -n "$alpha" ]] || return 0
+    current=$(kreadconfig6 --file kdeglobals --group Colors:Header --group Inactive --key BackgroundNormal 2>/dev/null || true)
+    if [[ "$current" =~ ^([0-9]+,[0-9]+,[0-9]+)(,[0-9]+)?$ ]]; then
+        rgb=${BASH_REMATCH[1]}
+    else
+        return 0
+    fi
+    [[ "$current" == "$rgb,$alpha" ]] && return 0
+    kwriteconfig6 --file kdeglobals --group Colors:Header --group Inactive --key BackgroundNormal "$rgb,$alpha"
+    dbus-send --session --type=method_call --dest=org.kde.KWin /KWin org.kde.KWin.reconfigure 2>/dev/null || true
+}
+
+if [[ "${1:-}" == "--fix-inactive" ]]; then
+    fix_inactive
+    exit 0
+fi
 
 OPACITY="${1:-0.45}"
 MENU_OPACITY="${2:-0.6}"
@@ -91,7 +124,6 @@ EOF
 # colors; both are set. The Breeze window decoration paints its titlebar with
 # that color, transparency included.
 SCHEMES_SRC=/usr/share/color-schemes
-SCHEMES_DEST="${XDG_DATA_HOME:-$HOME/.local/share}/color-schemes"
 mkdir -p "$SCHEMES_DEST"
 for pair in "BreezeLight:BreezeGlassLight:Breeze Glass Light" \
             "BreezeDark:BreezeGlassDark:Breeze Glass Dark"; do
@@ -205,5 +237,33 @@ if [[ -n "$target" ]]; then
     plasma-apply-colorscheme "$plain" >/dev/null 2>&1 || true
     plasma-apply-colorscheme "$target" >/dev/null
 fi
+fix_inactive
+
+# Watch kdeglobals so inactive titlebars get their transparency back every
+# time Plasma applies a color scheme (by hand or day/night switching).
+UNITS="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
+SELF=$(readlink -f "$0")
+mkdir -p "$UNITS"
+cat > "$UNITS/breeze-glass-inactive.service" <<UNIT
+[Unit]
+Description=Keep inactive Breeze Glass titlebars translucent
+
+[Service]
+Type=oneshot
+ExecStart=$SELF --fix-inactive
+UNIT
+cat > "$UNITS/breeze-glass-inactive.path" <<UNIT
+[Unit]
+Description=Watch kdeglobals for color scheme changes (Breeze Glass)
+
+[Path]
+PathChanged=%h/.config/kdeglobals
+Unit=breeze-glass-inactive.service
+
+[Install]
+WantedBy=default.target
+UNIT
+systemctl --user daemon-reload 2>/dev/null || true
+systemctl --user enable --now breeze-glass-inactive.path >/dev/null 2>&1 || true
 
 echo "Breeze Glass installed: panel opacity ${OPACITY}, menu opacity ${MENU_OPACITY}, titlebar opacity ${TITLEBAR_OPACITY}"

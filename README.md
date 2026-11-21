@@ -25,14 +25,17 @@ Then choose **Breeze Glass Light** or **Breeze Glass Dark** in System Settings â
 
 Re-run it after Plasma upgrades to pick up changes to Breeze's artwork.
 
-If you're already using Breeze Light or Breeze Dark colors, it switches you to the matching Breeze Glass color scheme right away. The titlebar opacity works with the standard Breeze window decoration, which paints its titlebar in the color scheme's titlebar color, transparency included.
+If you're already using Breeze Light or Breeze Dark colors, it switches you to the matching Breeze Glass color scheme right away. 
+
+Plasma always replaces a color scheme's inactive titlebar color with the solid window background when it applies the scheme ([KDE bug 516396](https://bugs.kde.org/show_bug.cgi?id=516396)), which would make only the active window's titlebar see-through. So `breeze-glass-panel` also installs a small systemd user unit, `breeze-glass-inactive.path`, that watches `~/.config/kdeglobals` and puts the transparency back on inactive titlebars whenever a Breeze Glass color scheme is applied, including automatic day/night switching. `breeze-glass-panel --fix-inactive` does the same by hand. The titlebar opacity works with the standard Breeze window decoration, which paints its titlebar in the color scheme's titlebar color, transparency included.
 
 ## Tips
 
 * Turn on a blur effect (KWin's Blur, Better Blur DX or Glass) so the panel looks frosted rather than just transparent. KWin's own Blur doesn't blur behind Breeze's titlebars; Better Blur DX and Glass can, with their option to blur window decorations.
 * Titlebar text needs something behind it to stay readable, so 0.6â€“0.85 works best for titlebars.
+* Breeze draws the titlebars of maximized windows solid, so only windows that aren't maximized show the glass.
 * Raising the blur strength keeps menu text readable at low opacity.
-* To go back: choose Breeze / Breeze Dark as the global theme and delete `~/.local/share/plasma/desktoptheme/breeze-glass`, `~/.local/share/plasma/look-and-feel/org.kde.breezeglass*.desktop` and `~/.local/share/color-schemes/BreezeGlass*.colors`.
+* To go back: choose Breeze / Breeze Dark as the global theme and delete `~/.local/share/plasma/desktoptheme/breeze-glass`, `~/.local/share/plasma/look-and-feel/org.kde.breezeglass*.desktop` and `~/.local/share/color-schemes/BreezeGlass*.colors`, and run `systemctl --user disable --now breeze-glass-inactive.path`.
 
 ## License
 
