@@ -1,0 +1,128 @@
+#!/usr/bin/env bash
+# breeze-glass-panel: install "Breeze Glass", a Plasma style identical to
+# Breeze except that the panel and popups (start menu, tray, calendar) are
+# more see-through.
+#
+#   breeze-glass-panel [panel-opacity] [menu-opacity]
+#       each 0.0-1.0; defaults 0.45 and 0.6 (Breeze uses 0.85 for both)
+#
+# Everything else falls back to Breeze, and it follows your color scheme the
+# same way Breeze does. Re-run after Plasma upgrades to pick up any changes to
+# Breeze's artwork.
+#
+# Also installs "Breeze Glass Light" and "Breeze Glass Dark" global themes:
+# the same as Breeze / Breeze Dark but using the Breeze Glass Plasma style, so
+# switching between light and dark (by hand or automatically) keeps the glass.
+set -euo pipefail
+
+OPACITY="${1:-0.45}"
+MENU_OPACITY="${2:-0.6}"
+for value in "$OPACITY" "$MENU_OPACITY"; do
+    if ! [[ "$value" =~ ^(0(\.[0-9]+)?|1(\.0+)?|\.[0-9]+)$ ]]; then
+        echo "Opacity must be a number from 0 to 1, e.g. 0.45" >&2
+        exit 1
+    fi
+done
+
+BREEZE=""
+for dir in /usr/share/plasma/desktoptheme/default /usr/share/plasma/desktoptheme/breeze; do
+    [[ -d "$dir" ]] && { BREEZE="$dir"; break; }
+done
+[[ -n "$BREEZE" ]] || { echo "Couldn't find the Breeze Plasma style." >&2; exit 1; }
+
+DEST="${XDG_DATA_HOME:-$HOME/.local/share}/plasma/desktoptheme/breeze-glass"
+rm -rf "${DEST:?}"
+mkdir -p "$DEST"
+
+# restyle <path inside the theme, without extension> <sed expression>
+restyle() {
+    local rel="$1" expr="$2" src=""
+    for ext in svgz svg; do
+        [[ -f "$BREEZE/$rel.$ext" ]] && { src="$BREEZE/$rel.$ext"; break; }
+    done
+    [[ -n "$src" ]] || { echo "Note: Breeze has no $rel, skipping" >&2; return 0; }
+    mkdir -p "$DEST/$(dirname "$rel")"
+    if [[ "$src" == *.svgz ]]; then gzip -dc "$src"; else cat "$src"; fi \
+        | sed -E "$expr" | gzip -9n > "$DEST/$rel.svgz"
+}
+
+# Panel: Breeze draws its body at 85% opacity
+restyle translucent/widgets/panel-background "s/opacity:0\.85([;\"])/opacity:${OPACITY}\1/g"
+
+# Menus and popups: same 85% body
+restyle translucent/dialogs/background "s/opacity:0\.85([;\"])/opacity:${MENU_OPACITY}\1/g"
+
+# Popup header/footer strips (search bar and buttons row in the start menu)
+# sit on top of the popup at 75%; scale them down by the same ratio.
+HEADING=$(awk -v m="$MENU_OPACITY" 'BEGIN { printf "%.3f", 0.75 * m / 0.85 }')
+restyle widgets/plasmoidheading "s/opacity=\"(0)?\.75\"/opacity=\"${HEADING}\"/g"
+
+cat > "$DEST/metadata.json" <<EOF
+{
+    "KPlugin": {
+        "Authors": [ { "Name": "KDE Visual Design Group" } ],
+        "Description": "Breeze with a glassier panel (${OPACITY}) and menus (${MENU_OPACITY})",
+        "Id": "breeze-glass",
+        "License": "LGPL",
+        "Name": "Breeze Glass",
+        "Version": "1.0",
+        "Website": "https://www.kde.org/"
+    },
+    "X-Plasma-API": "5.0"
+}
+EOF
+
+cat > "$DEST/plasmarc" <<EOF
+[AdaptiveTransparency]
+enabled=true
+EOF
+
+# Global themes: copy Breeze / Breeze Dark, point their Plasma style at breeze-glass.
+LNF_SRC=/usr/share/plasma/look-and-feel
+LNF_DEST="${XDG_DATA_HOME:-$HOME/.local/share}/plasma/look-and-feel"
+mkdir -p "$LNF_DEST"
+for pair in "org.kde.breeze.desktop:org.kde.breezeglass.desktop:Breeze Glass Light" \
+            "org.kde.breezedark.desktop:org.kde.breezeglassdark.desktop:Breeze Glass Dark"; do
+    IFS=: read -r src_id new_id new_name <<<"$pair"
+    [[ -d "$LNF_SRC/$src_id" ]] || { echo "Skipping $new_name: $src_id not found" >&2; continue; }
+    rm -rf "${LNF_DEST:?}/$new_id"
+    cp -r "$LNF_SRC/$src_id" "$LNF_DEST/$new_id"
+    python3 - "$LNF_DEST/$new_id" "$new_id" "$new_name" <<'PY'
+import json, re, sys, os
+path, new_id, new_name = sys.argv[1:]
+meta = os.path.join(path, "metadata.json")
+with open(meta, encoding="utf-8") as f:
+    data = json.load(f)
+k = data.setdefault("KPlugin", {})
+for key in [key for key in k if key.startswith("Name[")]:
+    del k[key]          # translated names would still say "Breeze"
+k["Id"], k["Name"] = new_id, new_name
+with open(meta, "w", encoding="utf-8") as f:
+    json.dump(data, f, indent=4, ensure_ascii=False)
+
+defaults = os.path.join(path, "contents", "defaults")
+text = open(defaults, encoding="utf-8").read() if os.path.exists(defaults) else ""
+m = re.search(r"^\[plasmarc\]\[Theme\]\s*$(.*?)(?=^\[|\Z)", text, re.M | re.S)
+if m:
+    body = m.group(1)
+    if re.search(r"^name=", body, re.M):
+        body = re.sub(r"^name=.*$", "name=breeze-glass", body, flags=re.M)
+    else:
+        body = "\nname=breeze-glass" + body
+    text = text[:m.start(1)] + body + text[m.end(1):]
+else:
+    text = text.rstrip("\n") + "\n\n[plasmarc][Theme]\nname=breeze-glass\n"
+with open(defaults, "w", encoding="utf-8") as f:
+    f.write(text)
+PY
+done
+
+# Drop Plasma's cached copy of the old artwork, then switch to the new style.
+# Switching away and back makes the running panel reload it, no restart needed.
+rm -rf "${XDG_CACHE_HOME:-$HOME/.cache}"/plasma-svgelements* \
+       "${XDG_CACHE_HOME:-$HOME/.cache}"/plasma_theme_breeze-glass* 2>/dev/null || true
+plasma-apply-desktoptheme default >/dev/null 2>&1 || true
+sleep 1
+plasma-apply-desktoptheme breeze-glass >/dev/null
+
+echo "Breeze Glass installed: panel opacity ${OPACITY}, menu opacity ${MENU_OPACITY}"
