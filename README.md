@@ -19,7 +19,7 @@ sudo install -m 755 breeze-glass-panel /usr/local/bin/breeze-glass-panel
 ```bash
 breeze-glass-panel [panel-opacity] [menu-opacity] [titlebar-opacity] [active-titlebar-opacity]   # each 0.0-1.0, defaults 0.45, 0.6 and 0.8; the last defaults to the titlebar opacity
 breeze-glass-panel 0.2 0.5 0.7
-breeze-glass-panel 0.45 0.6 0.8 1.0   # solid titlebar on the focused window, glass on the others
+breeze-glass-panel 0.45 0.6 0.8 1.0   # solid titlebar on the focused window
 ```
 
 Then choose **Breeze Glass Light** or **Breeze Glass Dark** in System Settings → Colors & Themes → Global Theme (or with `plasma-apply-lookandfeel -a org.kde.breezeglass.desktop` / `org.kde.breezeglassdark.desktop`). Picking plain Breeze or Breeze Dark there switches the Plasma style back to Breeze. If you use automatic light/dark switching, choose the Breeze Glass themes there too.
@@ -34,7 +34,8 @@ Plasma always replaces a color scheme's inactive titlebar color with the solid w
 
 * Turn on a blur effect (KWin's Blur, Better Blur DX or Glass) so the panel looks frosted rather than just transparent. KWin's own Blur doesn't blur behind Breeze's titlebars; Better Blur DX and Glass can, with their option to blur window decorations.
 * Titlebar text needs something behind it to stay readable, so 0.6–0.85 works best for titlebars.
-* On some setups a see-through titlebar on a maximized window flickers between glass and solid. If you see that, give the focused window a solid titlebar with the fourth argument, e.g. `breeze-glass-panel 0.45 0.6 0.8 1.0`; inactive windows keep the glass.
+* On some setups a see-through titlebar on a maximized window flickers between glass and solid. If you see that, give the focused window a solid titlebar with the fourth argument, e.g. `breeze-glass-panel 0.45 0.6 0.8 1.0`.
+* On Plasma 6.8 with the Breeze window decoration, inactive titlebars have been seen to stay solid even though the color scheme has the transparency, so the focused window may be the only one with a glass titlebar. The scheme and the `breeze-glass-inactive` unit write the right values, so the cause isn't known yet.
 * Raising the blur strength keeps menu text readable at low opacity.
 * To go back: choose Breeze / Breeze Dark as the global theme and delete `~/.local/share/plasma/desktoptheme/breeze-glass`, `~/.local/share/plasma/look-and-feel/org.kde.breezeglass*.desktop` and `~/.local/share/color-schemes/BreezeGlass*.colors`, and run `systemctl --user disable --now breeze-glass-inactive.path`.
 
