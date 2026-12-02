@@ -35,7 +35,7 @@ Plasma always replaces a color scheme's inactive titlebar color with the solid w
 * Turn on a blur effect (KWin's Blur, Better Blur DX or Glass) so the panel looks frosted rather than just transparent. KWin's own Blur doesn't blur behind Breeze's titlebars; Better Blur DX and Glass can, with their option to blur window decorations.
 * Titlebar text needs something behind it to stay readable, so 0.6–0.85 works best for titlebars.
 * On some setups a see-through titlebar on a maximized window flickers between glass and solid. If you see that, give the focused window a solid titlebar with the fourth argument, e.g. `breeze-glass-panel 0.45 0.6 0.8 1.0`.
-* On Plasma 6.8 with the Breeze window decoration, inactive titlebars have been seen to stay solid even though the color scheme has the transparency, so the focused window may be the only one with a glass titlebar. The scheme and the `breeze-glass-inactive` unit write the right values, so the cause isn't known yet.
+* After running `breeze-glass-panel` or switching color schemes, inactive titlebars can stay solid until you log out and back in. Plasma applies the scheme with a solid inactive titlebar color, `breeze-glass-inactive` puts the transparency back a moment later, and KWin keeps the color it loaded first.
 * Raising the blur strength keeps menu text readable at low opacity.
 * To go back: choose Breeze / Breeze Dark as the global theme and delete `~/.local/share/plasma/desktoptheme/breeze-glass`, `~/.local/share/plasma/look-and-feel/org.kde.breezeglass*.desktop` and `~/.local/share/color-schemes/BreezeGlass*.colors`, and run `systemctl --user disable --now breeze-glass-inactive.path`.
 
