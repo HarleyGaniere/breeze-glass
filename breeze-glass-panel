@@ -6,9 +6,12 @@
 # more see-through, plus Breeze Glass color schemes whose window titlebars
 # are see-through too.
 #
-#   breeze-glass-panel [panel-opacity] [menu-opacity] [titlebar-opacity]
-#       each 0.0-1.0; defaults 0.45, 0.6 and 0.8
-#       (Breeze uses 0.85 for the panel and menus, and solid titlebars)
+#   breeze-glass-panel [panel-opacity] [menu-opacity] [titlebar-opacity] [active-titlebar-opacity]
+#       each 0.0-1.0; defaults 0.45, 0.6 and 0.8; the active titlebar opacity
+#       defaults to the titlebar opacity (Breeze uses 0.85 for the panel and
+#       menus, and solid titlebars). Set it to 1.0 to keep the focused window's
+#       titlebar solid, which stops see-through titlebars on maximized windows
+#       from flickering.
 #
 # Everything else falls back to Breeze, and it follows your color scheme the
 # same way Breeze does. Re-run after Plasma upgrades to pick up any changes to
@@ -36,7 +39,7 @@ fix_inactive() {
     case "$scheme" in BreezeGlassLight|BreezeGlassDark) ;; *) return 0 ;; esac
     file="$SCHEMES_DEST/$scheme.colors"
     [[ -f "$file" ]] || return 0
-    alpha=$(awk -F'[=,]' '/^\[/{s=$0} s=="[Colors:Header]" && $1=="BackgroundNormal" && NF==5 {print $5; exit}' "$file")
+    alpha=$(awk -F'[=,]' '/^\[/{s=$0} s=="[Colors:Header][Inactive]" && $1=="BackgroundNormal" && NF==5 {print $5; exit}' "$file")
     [[ -n "$alpha" ]] || return 0
     current=$(kreadconfig6 --file kdeglobals --group Colors:Header --group Inactive --key BackgroundNormal 2>/dev/null || true)
     if [[ "$current" =~ ^([0-9]+,[0-9]+,[0-9]+)(,[0-9]+)?$ ]]; then
@@ -57,7 +60,8 @@ fi
 OPACITY="${1:-0.45}"
 MENU_OPACITY="${2:-0.6}"
 TITLEBAR_OPACITY="${3:-0.8}"
-for value in "$OPACITY" "$MENU_OPACITY" "$TITLEBAR_OPACITY"; do
+ACTIVE_TITLEBAR_OPACITY="${4:-$TITLEBAR_OPACITY}"
+for value in "$OPACITY" "$MENU_OPACITY" "$TITLEBAR_OPACITY" "$ACTIVE_TITLEBAR_OPACITY"; do
     if ! [[ "$value" =~ ^(0(\.[0-9]+)?|1(\.0+)?|\.[0-9]+)$ ]]; then
         echo "Opacity must be a number from 0 to 1, e.g. 0.45" >&2
         exit 1
@@ -118,7 +122,8 @@ enabled=true
 EOF
 
 # Color schemes: copy Breeze Light / Breeze Dark and give the window titlebar
-# colors an alpha value. KWin takes the titlebar color from the scheme's Header
+# colors an alpha value (the focused window's titlebar and the inactive ones can
+# differ). KWin takes the titlebar color from the scheme's Header
 # colors ([Colors:Header] and [Colors:Header][Inactive] BackgroundNormal), or
 # from [WM] activeBackground / inactiveBackground in schemes without Header
 # colors; both are set. The Breeze window decoration paints its titlebar with
@@ -130,10 +135,11 @@ for pair in "BreezeLight:BreezeGlassLight:Breeze Glass Light" \
     IFS=: read -r src_id new_id new_name <<<"$pair"
     [[ -f "$SCHEMES_SRC/$src_id.colors" ]] || { echo "Skipping $new_name: $src_id.colors not found" >&2; continue; }
     python3 - "$SCHEMES_SRC/$src_id.colors" "$SCHEMES_DEST/$new_id.colors" \
-              "$new_id" "$new_name" "$TITLEBAR_OPACITY" <<'PY'
+              "$new_id" "$new_name" "$ACTIVE_TITLEBAR_OPACITY" "$TITLEBAR_OPACITY" <<'PY'
 import re, sys
-src, dest, new_id, new_name, opacity = sys.argv[1:]
-alpha = round(float(opacity) * 255)
+src, dest, new_id, new_name, active_opacity, inactive_opacity = sys.argv[1:]
+active_alpha = round(float(active_opacity) * 255)
+inactive_alpha = round(float(inactive_opacity) * 255)
 out, section = [], ""
 for line in open(src, encoding="utf-8").read().splitlines():
     m = re.match(r"^\[(.+)\]\s*$", line)
@@ -148,6 +154,7 @@ for line in open(src, encoding="utf-8").read().splitlines():
             line = f"Name={new_name}"
     elif section in ("Colors:Header", "Colors:Header][Inactive"):
         # KWin takes the titlebar color from the Header colors when a scheme has them
+        alpha = inactive_alpha if section.endswith("[Inactive") else active_alpha
         m = re.match(r"^(BackgroundNormal)=(\d+),(\d+),(\d+)(,\d+)?\s*$", line)
         if m:
             line = f"{m.group(1)}={m.group(2)},{m.group(3)},{m.group(4)},{alpha}"
@@ -155,6 +162,7 @@ for line in open(src, encoding="utf-8").read().splitlines():
         # ...and from these older entries when it doesn't
         m = re.match(r"^(activeBackground|inactiveBackground)=(\d+),(\d+),(\d+)(,\d+)?\s*$", line)
         if m:
+            alpha = active_alpha if m.group(1) == "activeBackground" else inactive_alpha
             line = f"{m.group(1)}={m.group(2)},{m.group(3)},{m.group(4)},{alpha}"
     out.append(line)
 with open(dest, "w", encoding="utf-8") as f:
@@ -266,4 +274,4 @@ UNIT
 systemctl --user daemon-reload 2>/dev/null || true
 systemctl --user enable --now breeze-glass-inactive.path >/dev/null 2>&1 || true
 
-echo "Breeze Glass installed: panel opacity ${OPACITY}, menu opacity ${MENU_OPACITY}, titlebar opacity ${TITLEBAR_OPACITY}"
+echo "Breeze Glass installed: panel opacity ${OPACITY}, menu opacity ${MENU_OPACITY}, titlebar opacity ${TITLEBAR_OPACITY}, active titlebar opacity ${ACTIVE_TITLEBAR_OPACITY}"
